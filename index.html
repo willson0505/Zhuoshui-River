@@ -65,6 +65,7 @@
   <button class="ctl" id="btn-reset">重設視角</button>
   <button class="ctl" id="btn-2d">平面</button>
   <button class="ctl" id="btn-rotate">自動旋轉</button>
+  <button class="ctl" id="btn-copyview">複製視角</button>
   <div id="msg"></div>
 </div>
 <button id="toggle-panel">☰ 圖層</button>
@@ -116,9 +117,8 @@ const THEMES = [
     id: "oldmap",
     title: "濁水溪上游聚落與道路地圖",
     focus: "focus/oldmap",   // 聚焦範圍：範圍外加霧面、限制拖曳
-    view: { center: [120.92, 23.62], zoom: 9.9, pitch: 62, bearing: 8 },   // 備用視角
-    // 鏡頭位置：清水溝上空 4500 m，朝正東看向山區（郡大溪一帶）
-    camera: { from: [120.777, 23.782], fromAlt: 4500, to: [121.08, 23.70], toAlt: 1200 },
+    // 初始視角：由亀仔頭山、清水溝一帶往東看入山區。可用面板「複製視角」取得新數值貼上
+    view: { center: [120.98, 23.77], zoom: 11.2, pitch: 72, bearing: 100 },
     layers: [
       { id: "old-route", label: "古地圖路徑", type: "line",  file: "data/oldmap_routes.geojson", color: "#c0272d", width: 3, dash: true },
       { id: "old-place", label: "古地圖地名", type: "point", file: "data/oldmap_places.geojson", color: "#c0272d" },
@@ -310,12 +310,15 @@ function applyFocus(theme) {
   map.getSource("focus-edge").setData(f);
   // 範圍外的山峰不顯示
   if (map.getLayer("peaks")) map.setFilter("peaks", ["within", f]);
-  // 飛行結束後限制拖曳範圍（外擴約 0.35°）
-  const b = bboxOf(ring), pad = 0.35;
-  map.once("moveend", () => {
-    if (currentTheme === theme) map.setMaxBounds([[b[0] - pad, b[1] - pad], [b[2] + pad, b[3] + pad]]);
-  });
 }
+// 每次移動結束：聚焦主題才限制拖曳範圍（外擴約 0.35°），其他主題一律解除
+map.on("moveend", () => {
+  const f = currentTheme && currentTheme.focus && DATA[currentTheme.focus];
+  if (!f) { if (map.getMaxBounds()) map.setMaxBounds(null); return; }
+  if (map.getMaxBounds()) return;
+  const b = bboxOf(f.geometry.coordinates[0]), pad = 0.35;
+  map.setMaxBounds([[b[0] - pad, b[1] - pad], [b[2] + pad, b[3] + pad]]);
+});
 
 // 先確認檔案存在，避免缺檔時整張圖出錯
 async function fileExists(path) {
@@ -399,6 +402,13 @@ exag.addEventListener("input", () => {
 
 document.getElementById("btn-reset").addEventListener("click", () => { stopRotate(); map.flyTo({ ...viewOf(currentTheme), duration: 1800 }); });
 document.getElementById("btn-2d").addEventListener("click", () => { stopRotate(); map.easeTo({ pitch: 0, bearing: 0, duration: 1200 }); });
+
+document.getElementById("btn-copyview").addEventListener("click", async () => {
+  const c = map.getCenter(), r = n => Math.round(n * 1000) / 1000;
+  const txt = `view: { center: [${r(c.lng)}, ${r(c.lat)}], zoom: ${Math.round(map.getZoom() * 10) / 10}, pitch: ${Math.round(map.getPitch())}, bearing: ${Math.round(map.getBearing())} },`;
+  try { await navigator.clipboard.writeText(txt); document.getElementById("msg").textContent = "已複製：\n" + txt; }
+  catch { document.getElementById("msg").textContent = txt; }
+});
 
 let rotating = false;
 const btnRotate = document.getElementById("btn-rotate");
